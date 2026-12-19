@@ -10,7 +10,7 @@ pub struct State {
     pub breath: f32, pub lean: f32, pub twist: f32, pub hip: f32,
     /// 髪の揺れ [根元側, 毛先]
     pub front: [f32; 2], pub back: [f32; 2], pub tail: [f32; 2],
-    pub pose: Pose, pub cam: [f32; 2], pub look: Look, pub t: f32,
+    pub pose: Pose, pub cam: [f32; 2], pub at: [f32; 3], pub look: Look, pub t: f32,
     /// 直前の姿勢と、切り替えの進み(0〜1)
     pub prev: Pose, pub swap: f32,
     /// 腕 [画面の左, 右]: 上げ具合(0=下ろす, 1=上げる)と、上げた手の揺れ(度)
@@ -96,10 +96,10 @@ pub fn animate(voice: &[Mouth], cues: &[Cue], a: &Args) -> Vec<State> {
     mw.x = 88.; let (mut pi, mut ei) = (0, 0); let (mut vow, mut run, mut cand) = (Vowel::A, 0, Vowel::A);
     let mut st: Vec<State> = Vec::with_capacity(n); let mut sway: Vec<(f32, f32)> = Vec::with_capacity(n);
     for i in 0..n {
-        let t = i as f32 / fps; let c = cues::eval(cues, t, a.pose, a.frame);
+        let t = i as f32 / fps; let c = cues::eval(cues, t, a.pose, a.frame, a.at);
         while pi + 1 < ps.len() && ps[pi + 1].t <= t { pi += 1; } while ei + 1 < eyes.len() && eyes[ei + 1].0 <= t { ei += 1; }
         let p = &ps[pi]; let busy = 1. - 0.8 * (c.yaw.abs().max(c.roll.abs() / 8.).max(c.pitch.abs() / 2.)).min(1.); // 指示の動きがあるあいだは自動の動きを控える
-        let mut s = State { t, prev: c.prev, swap: if c.pose == Pose::Desk || c.prev == Pose::Desk { 1. } else { (c.since / 0.42).min(1.) }, pose: c.pose, smile: c.smile, cam: c.cam, ..Default::default() };
+        let mut s = State { t, prev: c.prev, swap: if c.pose == Pose::Desk || c.prev == Pose::Desk { 1. } else { (c.since / 0.42).min(1.) }, pose: c.pose, smile: c.smile, cam: c.cam, at: c.at, ..Default::default() };
         let mut nod: f32 = nods.iter().map(|&(a, k, d)| { let u = (t - a) / d; if u <= 0. || u >= 1. { 0. } else { k * smooth(0., 0.36, u) * (1. - smooth(0.36, 1., u)) } }).fold(0., f32::max);
         nod *= busy;
         // 腕: ばねで上げ下げし、上げている間は強調に合わせて手を軽く振る

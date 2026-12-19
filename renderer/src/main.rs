@@ -1,5 +1,5 @@
 //! 音声ファイルから、キャラクターが話す動画を作る。画面は出さず、描画は CPU だけで行う。
-mod character; mod cues; mod motion; mod raster; mod voice;
+mod character; mod cues; mod motion; mod raster; mod sound; mod voice;
 use character::{way, who};
 use cues::{Arm, Frame, Pose};
 use raster::{over, render, Draw, Tex};
@@ -8,12 +8,14 @@ use std::process::{exit, Command, Stdio};
 use motion::{smooth, Rng, State};
 
 const HELP: &str = "使い方: tokiwa-render --audio 音声 --out 動画.mp4 [オプション]
-  --audio FILE   話す音声(wav/mp3 など、ffmpeg が読める形式)
+  --audio FILE   話す音声(wav/mp3 など、ffmpeg が読める形式)。指示の audio で入れるなら省略できる
   --out FILE     出力する動画(.mp4)
   --cues FILE    動きの指示(JSON)
   --pose NAME    最初の姿勢   desk=机 / clasp=手を組む / down=腕を下ろす / open=腕を開く (既定 desk)
   --frame NAME   最初の映し方 wide=机の前面まで / bust=胸から上 / full=全身 (既定 wide)
-  --x N          立ち位置     -1=画面の左端 … 0=中央 … 1=右端 (既定 0)
+  --x N          左右の位置   0=中央、-1 と 1 で体の中心が画面の左端と右端。その外へもはみ出せる (既定 0)
+  --y N          上下の位置   1 で画面の半分だけ下、-1 で半分だけ上 (既定 0)
+  --scale N      大きさの倍率 画面の下端を基準に伸び縮みする (既定 1)
   --bg VALUE     背景         画像ファイル、または #RRGGBB (既定は淡い無地)
   --size WxH     大きさ (既定 1920x1080)      --fps N    (既定 30)
   --crf N        画質。小さいほど高画質 (既定 18)  --preset NAME  x264 の速さ (既定 veryfast)
@@ -71,9 +73,8 @@ fn camera(f: Frame) -> [f32; 2] { let c = &who().camera; match f { Frame::Wide =
 enum Hair { Back, Inner, Tail, Side, Front }
 struct Cam { s: f32, ox: f32, oy: f32 }
 fn lens(s: &State, a: &Args) -> Cam {
-    let (w, h) = (a.w as f32, a.h as f32); let z = h / (s.cam[1] - s.cam[0]); let half = 735. * z.min(w / 1536.);
-    let cx = w / 2. + a.x * (w / 2. - half).max(0.);
-    Cam { s: z, ox: cx - 768. * z, oy: -s.cam[0] * z }
+    let (w, h, [x, y, k]) = (a.w as f32, a.h as f32, s.at); let z = h / (s.cam[1] - s.cam[0]) * k; // 大きさを変えても、画面の下端に来る所は変わらない
+    Cam { s: z, ox: (1. + x) * w / 2. - 768. * z, oy: -s.cam[0] * z + (1. - k) * (s.cam[1] - s.cam[0]) * z / k + y * h / 2. }
 }
 /// 動かない部分(机、または足元)
 fn still<'a>(s: &State, c: &'a Cam, body: &'a Body) -> Vec<Draw<'a>> {
@@ -205,9 +206,9 @@ fn moving<'a>(s: &State, c: &'a Cam, p: &'a Parts, body: &'a Body) -> Vec<Draw<'
     d.append(&mut front); d
 }
 
-struct Args { audio: String, out: String, cues: Option<String>, pose: Pose, frame: Frame, x: f32, bg: String, w: usize, h: usize, fps: u32, crf: String, preset: String, seed: u64 }
+struct Args { audio: String, out: String, cues: Option<String>, pose: Pose, frame: Frame, at: [f32; 3], bg: String, w: usize, h: usize, fps: u32, crf: String, preset: String, seed: u64 }
 fn args() -> Args {
-    let mut a = Args { audio: String::new(), out: String::new(), cues: None, pose: Pose::Desk, frame: Frame::Wide, x: 0., bg: String::new(), w: 1920, h: 1080, fps: 30, crf: "18".into(), preset: "veryfast".into(), seed: 1 };
+    let mut a = Args { audio: String::new(), out: String::new(), cues: None, pose: Pose::Desk, frame: Frame::Wide, at: [0., 0., 1.], bg: String::new(), w: 1920, h: 1080, fps: 30, crf: "18".into(), preset: "veryfast".into(), seed: 1 };
     let mut it = std::env::args().skip(1);
     while let Some(k) = it.next() {
         if k == "-h" || k == "--help" { println!("{HELP}"); exit(0) }
@@ -217,14 +218,14 @@ fn args() -> Args {
             "--audio" => a.audio = v, "--out" => a.out = v, "--cues" => a.cues = Some(v), "--bg" => a.bg = v, "--crf" => a.crf = v, "--preset" => a.preset = v,
             "--pose" => a.pose = serde_json::from_value(v.clone().into()).unwrap_or_else(|_| bad()),
             "--frame" => a.frame = serde_json::from_value(v.clone().into()).unwrap_or_else(|_| bad()),
-            "--x" => a.x = v.parse().ok().filter(|x: &f32| x.abs() <= 1.).unwrap_or_else(|| bad()),
+            "--x" | "--y" | "--scale" => { a.at[match k.as_str() { "--x" => 0, "--y" => 1, _ => 2 }] = v.parse().unwrap_or_else(|_| bad()); if !cues::fits(a.at[0], a.at[1], a.at[2]) { bad() } }
             "--fps" => a.fps = v.parse().ok().filter(|f| (10..=60).contains(f)).unwrap_or_else(|| bad()),
             "--seed" => a.seed = v.parse().unwrap_or_else(|_| bad()),
             "--size" => (a.w, a.h) = v.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))).filter(|&(w, h): &(usize, usize)| w % 2 == 0 && h % 2 == 0 && (64..=7680).contains(&w) && (64..=7680).contains(&h)).unwrap_or_else(|| bad()),
             _ => die(format!("知らないオプションです: {k}\n{HELP}")),
         }
     }
-    if a.audio.is_empty() || a.out.is_empty() { die(format!("--audio と --out は必須です\n{HELP}")) }
+    if a.out.is_empty() || (a.audio.is_empty() && a.cues.is_none()) { die(format!("--out と、--audio か --cues が必要です\n{HELP}")) }
     a
 }
 fn ffmpeg() -> Command { let mut c = Command::new("ffmpeg"); c.args(["-v", "error", "-nostdin"]); c }
@@ -232,15 +233,15 @@ fn capture(c: &mut Command, what: &str) -> Vec<u8> {
     let o = c.stderr(Stdio::piped()).output().unwrap_or_else(|e| die(format!("ffmpeg を起動できません: {e}")));
     if !o.status.success() || o.stdout.is_empty() { die(format!("{what}を読めません\n{}", String::from_utf8_lossy(&o.stderr))) } o.stdout
 }
-fn background(a: &Args) -> Vec<[f32; 3]> {
-    let (w, h) = (a.w, a.h);
-    if let Some(x) = a.bg.strip_prefix('#') {
-        let v = u32::from_str_radix(x, 16).ok().filter(|_| x.len() == 6).unwrap_or_else(|| die("--bg の色は #RRGGBB で書いてください"));
+/// 背景1枚。v は画像ファイルか #RRGGBB。空なら淡い無地
+fn background(v: &str, w: usize, h: usize) -> Vec<[f32; 3]> {
+    if let Some(x) = v.strip_prefix('#') {
+        let v = u32::from_str_radix(x, 16).ok().filter(|_| x.len() == 6).unwrap_or_else(|| die("背景の色は #RRGGBB で書いてください"));
         return vec![[(v >> 16) as f32, (v >> 8 & 255) as f32, (v & 255) as f32]; w * h];
     }
-    if !a.bg.is_empty() {
+    if !v.is_empty() {
         let f = format!("scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}");
-        let b = capture(ffmpeg().args(["-i", &a.bg, "-frames:v", "1", "-vf", &f, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]), "背景画像");
+        let b = capture(ffmpeg().args(["-i", v, "-frames:v", "1", "-vf", &f, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]), &format!("背景画像 {v} "));
         if b.len() != w * h * 3 { die("背景画像の大きさを合わせられません") }
         return b.chunks_exact(3).map(|c| [c[0] as f32, c[1] as f32, c[2] as f32]).collect();
     }
@@ -249,19 +250,40 @@ fn background(a: &Args) -> Vec<[f32; 3]> {
         [mix(176., 238., k) + n, mix(164., 230., k) + n, mix(176., 234., k) + n] }).collect()
 }
 
+/// 背景の切り替え。画像は最初に全部読み、使うときに広げる
+struct Backdrop { w: usize, h: usize, list: Vec<(f32, f32, String)>, load: std::collections::HashMap<String, Vec<[u8; 3]>>, have: [(usize, Vec<[f32; 3]>); 2], key: Option<(usize, usize, u32)>, view: Vec<[f32; 3]> }
+impl Backdrop {
+    fn new(a: &Args, cues: &[cues::Cue]) -> Backdrop {
+        let mut list = vec![(0., 0., a.bg.clone())]; list.extend(cues.iter().filter_map(|c| c.bg().map(|(f, d)| (c.t, d, f.to_string()))));
+        let mut load = std::collections::HashMap::new();
+        for (_, _, f) in &list { if !f.is_empty() && !load.contains_key(f) { load.insert(f.clone(), background(f, a.w, a.h).iter().map(|p| p.map(|v| v as u8)).collect()); } }
+        Backdrop { w: a.w, h: a.h, list, load, have: [(usize::MAX, vec![]), (usize::MAX, vec![])], key: None, view: vec![] }
+    }
+    /// 時刻 t の背景を view に用意する。前と変わったら true
+    fn update(&mut self, t: f32) -> bool {
+        let to = self.list.iter().rposition(|l| l.0 <= t).unwrap_or(0); let (at, dur, _) = self.list[to]; let k = if dur > 0. { smooth(0., 1., (t - at) / dur) } else { 1. };
+        let from = if k < 1. { to.saturating_sub(1) } else { to }; let key = Some((from, to, k.to_bits())); if key == self.key { return false; } self.key = key;
+        for i in [from, to] { if self.have.iter().all(|h| h.0 != i) {
+            let old = if self.have[0].0 == from || self.have[0].0 == to { 1 } else { 0 }; let f = &self.list[i].2;
+            self.have[old] = (i, self.load.get(f).map_or_else(|| background("", self.w, self.h), |v| v.iter().map(|p| p.map(|c| c as f32)).collect())); } }
+        let get = |i: usize| &self.have.iter().find(|h| h.0 == i).unwrap().1; let (x, y) = (get(from), get(to));
+        self.view = if from == to { y.clone() } else { x.iter().zip(y).map(|(a, b)| std::array::from_fn(|c| mix(a[c], b[c], k))).collect() }; true
+    }
+}
+
 fn main() {
     let a = args(); let start = std::time::Instant::now();
     let cues = a.cues.as_ref().map(|p| cues::load(p)).unwrap_or_default();
-    let raw = capture(ffmpeg().args(["-i", &a.audio, "-vn", "-ac", "1", "-ar", "16000", "-f", "f32le", "-"]), "音声");
-    let pcm: Vec<f32> = raw.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
-    let n = ((pcm.len() as f32 / voice::RATE as f32 + 0.4) * a.fps as f32).ceil() as usize; // 最後に 0.4 秒の余韻
-    let states = motion::animate(&voice::analyze(&pcm, a.fps as f32, n), &cues, &a);
+    let (clips, long) = sound::gather(&a.audio, &cues, cues.iter().find(|c| c.is_end()).map(|c| c.t));
+    let n = (long * a.fps as f32).ceil().max(1.) as usize;
+    let states = motion::animate(&sound::mouths(&clips, a.fps as f32, n), &cues, &a);
     let p = Parts { back: part!("back_hair", who().back_hair_box), inner: part!("inner_hair", HEAD), face: part!("face", HEAD), sclera: part!("sclera", HEAD), iris: part!("iris", HEAD), light: part!("highlight", HEAD),
         lash: part!("lash", HEAD), closed: part!("eye_closed", HEAD), smile: part!("eye_smile", HEAD), m0: part!("mouth_closed", HEAD), ma: part!("mouth_a", HEAD), mo: part!("mouth_o", HEAD), brow: part!("brow", HEAD), hair: part!("front_hair", who().upper_box), side: part!("hair_side", who().upper_box), tail: part!("hair_tail", who().upper_box), gear: part!("head_gear", who().upper_box) };
     let body = load_body();
-    let bg = background(&a);
+    let mut sets = Backdrop::new(&a, &cues);
     let (size, fps, dur) = (format!("{}x{}", a.w, a.h), a.fps.to_string(), format!("{:.4}", n as f32 / a.fps as f32));
-    let mut enc = ffmpeg().args(["-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", &size, "-r", &fps, "-i", "-", "-i", &a.audio, "-map", "0:v", "-map", "1:a", "-af", "apad", "-t", &dur,
+    let (files, blend) = sound::mixer(&clips, n as f32 / a.fps as f32);
+    let mut enc = ffmpeg().args(["-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", &size, "-r", &fps, "-i", "-"]).args(&files).args(["-filter_complex", &blend, "-map", "0:v", "-map", "[a]", "-t", &dur,
         "-vf", "scale=out_color_matrix=bt709:out_range=tv", "-c:v", "libx264", "-preset", &a.preset, "-crf", &a.crf, "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
         "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", &a.out]).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().unwrap_or_else(|e| die(format!("ffmpeg を起動できません: {e}")));
     let mut pipe = enc.stdin.take().unwrap();
@@ -269,11 +291,11 @@ fn main() {
     // 書き出しは別スレッドにして、描画と同時に進める
     let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(3);
     let wr = std::thread::spawn(move || rx.iter().all(|f| pipe.write_all(&f).is_ok()));
-    let (mut base, mut img, mut key) = (bg.clone(), bg.clone(), None);
+    let mut base = vec![[0.; 3]; a.w * a.h]; let (mut img, mut key) = (base.clone(), None);
     for s in &states {
         let c = lens(s, &a);
-        let k = (s.pose, s.cam.map(f32::to_bits));
-        if key != Some(k) { render(&bg, a.w, &still(s, &c, &body), &mut base); key = Some(k); } // 動かない部分は描き直さない
+        let k = (s.pose, s.cam.map(f32::to_bits), s.at.map(f32::to_bits)); let new = sets.update(s.t);
+        if new || key != Some(k) { render(&sets.view, a.w, &still(s, &c, &body), &mut base); key = Some(k); } // 動かない部分は描き直さない
         render(&base, a.w, &moving(s, &c, &p, &body), &mut img);
         if tx.send(img.iter().flat_map(|p| p.map(|v| (v + 0.5) as u8)).collect()).is_err() { break; }
     }
