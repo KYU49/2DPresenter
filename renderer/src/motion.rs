@@ -68,7 +68,7 @@ pub fn animate(voice: &[Mouth], cues: &[Cue], a: &Args) -> Vec<State> {
     let mut put = |t: f32, big: f32, g: &mut Rng| {
         if t - ps.last().unwrap().t < 0.9 { return; }
         let yaw = if g.f() < 0.28 { g.n() * 0.20 } else { side *= if g.f() < 0.72 { -1. } else { 1. }; side * g.r(0.40, 1.0) } * big;
-        ps.push(Posture { t, yaw, pitch: g.r(-0.50, 0.50) * big, roll: yaw * g.r(-1.6, 4.4) + g.n() * 4.2 * big, lean: yaw * g.r(7., 15.) + g.n() * 6. * big, twist: yaw * 0.8 + g.n() * 0.8 * big });
+        ps.push(Posture { t, yaw, pitch: g.r(-0.30, 0.30) * big, roll: yaw * g.r(-1.6, 4.4) + g.n() * 4.2 * big, lean: yaw * g.r(7., 15.) + g.n() * 6. * big, twist: yaw * 0.8 + g.n() * 0.8 * big });
     };
     for (i, &(s, e)) in ph.iter().enumerate() {
         put((s + g.r(-0.16, 0.10)).max(0.), if i == 0 { 0.7 } else { 1. }, &mut g);
@@ -101,7 +101,7 @@ pub fn animate(voice: &[Mouth], cues: &[Cue], a: &Args) -> Vec<State> {
         let p = &ps[pi]; let busy = 1. - 0.8 * (c.yaw.abs().max(c.roll.abs() / 8.).max(c.pitch.abs() / 2.)).min(1.); // 指示の動きがあるあいだは自動の動きを控える
         let mut s = State { t, prev: c.prev, swap: if c.pose == Pose::Desk || c.prev == Pose::Desk { 1. } else { (c.since / 0.42).min(1.) }, pose: c.pose, smile: c.smile, cam: c.cam, at: c.at, ..Default::default() };
         let mut nod: f32 = nods.iter().map(|&(a, k, d)| { let u = (t - a) / d; if u <= 0. || u >= 1. { 0. } else { k * smooth(0., 0.36, u) * (1. - smooth(0.36, 1., u)) } }).fold(0., f32::max);
-        nod *= busy;
+        nod *= busy * 0.18; // 話しながらのうなずきは、指示の nod よりずっと浅くする
         // 腕: ばねで上げ下げし、上げている間は強調に合わせて手を軽く振る
         let hit: f32 = ac.iter().map(|&(at, p)| { let u = (t - at + 0.12) / 0.42; if u <= 0. || u >= 1. { 0. } else { p * (std::f32::consts::PI * u).sin().powi(2) } }).fold(0., f32::max);
         for k in 0..2 { // 手を上げるのは、指示があるときだけ。別の形へ替えるときは、いったん下ろしてから上げ直す
