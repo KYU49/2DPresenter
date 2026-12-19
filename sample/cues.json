@@ -1,0 +1,18 @@
+[
+  {"t": 0.3, "action": "bow", "amount": 0.8, "duration": 1.4},
+  {"t": 0.4, "action": "smile", "duration": 1.6},
+  {"t": 3.0, "action": "frame", "name": "bust", "duration": 1.2},
+  {"t": 4.4, "action": "face", "name": "happy", "duration": 3},
+  {"t": 4.6, "action": "gesture", "side": "right", "duration": 2.6},
+  {"t": 8.0, "action": "tilt", "amount": -1, "duration": 2},
+  {"t": 8.0, "action": "face", "name": "doubt", "duration": 2},
+  {"t": 10.4, "action": "face", "name": "serious", "duration": 1.5},
+  {"t": 10.5, "action": "nod", "count": 2},
+  {"t": 12.0, "action": "pose", "name": "clasp"},
+  {"t": 12.0, "action": "frame", "name": "full"},
+  {"t": 13.2, "action": "gesture", "side": "left", "duration": 2.4},
+  {"t": 16.6, "action": "pose", "name": "down"},
+  {"t": 17.0, "action": "frame", "name": "bust", "duration": 1},
+  {"t": 17.6, "action": "face", "name": "happy", "duration": 2.7},
+  {"t": 17.6, "action": "wave", "duration": 2.2}
+]

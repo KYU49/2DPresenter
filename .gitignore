@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+renderer/target/
+dist/
+gen_input/
+gen_output/
+sample/*.wav
+sample/*.mp4
+check/

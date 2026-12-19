@@ -1,0 +1,111 @@
+{
+  "name": "常葉紗奇",
+  "canvas": [1536, 2556],
+  "eyes": [
+    [709.2, 306.1],
+    [812.4, 306.1]
+  ],
+  "mouth": 366.6,
+  "chin": 416,
+  "neck": [766, 432],
+  "shoulder": 470,
+  "waist": 1000,
+  "foot": 2280,
+  "desk": 1082,
+  "mirror": 761,
+  "rest_elbow": [1028, 820],
+  "show_elbow": [991, 820],
+  "show_wrist": [1139, 624.7],
+  "wave_elbow": [543, 793],
+  "wave_wrist": [479, 547],
+  "arm_box": [0, 300, 1536, 1180],
+  "upper_box": [353, 12, 830, 830],
+  "back_hair_box": [300, 40, 936, 640],
+  "hair_end": 640,
+  "camera": {
+    "wide": [10, 2110],
+    "bust": [25, 1275],
+    "full": [-20, 2580]
+  },
+  "colors": {
+    "skin_min": [0.8, 0.55, 0.5],
+    "sleeve": {
+      "axis": [1, -1, 0],
+      "outline": 0.055,
+      "shoulder": 0.06
+    },
+    "arm": {
+      "axis": [1, -1, 0],
+      "cut": 0.028
+    },
+    "inner_hair": {
+      "axis": [1, -1, 0],
+      "cut": 0.12
+    },
+    "brow": [0.3, 0.13, 0.15]
+  },
+  "head": {
+    "eye_scale": [1, 1],
+    "mouth_closed": [440, 648, 560, 700],
+    "mouth_a": [430, 640, 568, 735],
+    "mouth_o": [445, 640, 552, 735],
+    "brows": [
+      [
+        [320, 451],
+        [358, 441],
+        [398, 438],
+        [444, 449]
+      ],
+      [
+        [680, 452],
+        [640, 438],
+        [600, 438],
+        [558, 449]
+      ]
+    ],
+    "ear_cut": {"y": [466, 650]},
+    "mirror_lower_lash": true
+  },
+  "back_hair_cut": {
+    "left": [
+      [40, 0],
+      [448, 555],
+      [470, 566],
+      [490, 581],
+      [510, 598],
+      [530, 612],
+      [550, 622],
+      [640, 630]
+    ],
+    "right": [
+      [40, 1600],
+      [440, 967],
+      [460, 960],
+      [480, 946],
+      [500, 926],
+      [520, 909],
+      [540, 899],
+      [640, 890]
+    ],
+    "bottom": 590
+  },
+  "not_arm": [
+    {
+      "part": "rest_clasp_l",
+      "box": [540, 1062, 660, 2556],
+      "axis": [1, 0, -1],
+      "cut": 0.05
+    }
+  ],
+  "words": {
+    "clothes": "neck, blouse with collar and buttons, embroidered bodice, sash with chains, skirt, legs, boots",
+    "sleeves": "bell sleeves with dark red cuffs",
+    "front": "embroidered front",
+    "lower": "sash, chains and skirt",
+    "bottom": "skirt",
+    "front_hair": "the crown, the straight-cut fringe, and the wavy locks lying in front of the shoulders and chest, red strands included",
+    "back_hair": "Red strands appear only where the back hair already has them.",
+    "desk": "its top lies a little below the sash",
+    "logo": false
+  }
+}
