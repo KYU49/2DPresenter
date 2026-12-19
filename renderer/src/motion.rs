@@ -104,12 +104,14 @@ pub fn animate(voice: &[Mouth], cues: &[Cue], a: &Args) -> Vec<State> {
         nod *= busy * 0.18; // 話しながらのうなずきは、指示の nod よりずっと浅くする
         // 腕: ばねで上げ下げし、上げている間は強調に合わせて手を軽く振る
         let hit: f32 = ac.iter().map(|&(at, p)| { let u = (t - at + 0.12) / 0.42; if u <= 0. || u >= 1. { 0. } else { p * (std::f32::consts::PI * u).sin().powi(2) } }).fold(0., f32::max);
+        let mut sway_by = 0.; // 手を振る勢いで、体もわずかに揺れる
         for k in 0..2 { // 手を上げるのは、指示があるときだけ。別の形へ替えるときは、いったん下ろしてから上げ直す
             if c.arm[k] != Arm::Rest && arm[k].x < 0.45 { if kind[k] != c.arm[k] { clock[k] = 0.; } kind[k] = c.arm[k]; } let up = if c.arm[k] != Arm::Rest && c.arm[k] == kind[k] { 1. } else { 0. };
             s.kind[k] = kind[k]; let on = if kind[k] == Arm::Wave { smooth(0.45, 0.95, arm[k].x) } else { 0. };
             if up == 0. && arm[k].x < 0.1 { clock[k] = 0.; } clock[k] += dt * on; // 上がりきってから振り始める
-            let ph = std::f32::consts::TAU * 1.75 * clock[k]; let big = on * (1. + 0.12 * drift(sd + 10, t * 1.3));
-            s.bye[k] = [swing[k][0].to((ph.sin() * 12. - 5.) * big, 26., 0.9, dt), swing[k][1].to((ph - 0.55).sin() * 15. * big, 26., 0.8, dt)]; // 手首は前腕より少し遅れる
+            let ph = std::f32::consts::TAU * (1.6 * clock[k] + 0.12 * drift(sd + 11, t * 0.8)); let big = on * (1. + 0.22 * drift(sd + 10, t * 1.1)); // 速さと幅に少しむらをつける
+            s.bye[k] = [swing[k][0].to((ph.sin() * 12. - 5.) * big, 26., 0.9, dt), swing[k][1].to(-(ph - 0.75).sin() * 18. * big - 11. * on, 26., 0.8, dt)]; // 手首は前腕と同じ向きに、少し遅れてしなる
+            sway_by += (ph - 0.4).sin() * 1.6 * on * if k == 0 { 1. } else { -1. };
             s.arm[k] = arm[k].to(up, if up > 0. { 10.5 } else { 8.5 }, if up > 0. { 0.74 } else { 0.95 }, dt).max(0.);
             s.wave[k] = beat[k].to(hit * 11., 15., 0.6, dt) + drift(sd + 8 + k as u64, t * 0.8) * 2.5; }
         let reach = (s.arm[1] - s.arm[0]).clamp(-1., 1.); // 上げた手のほうへ、わずかに顔と体を向ける
@@ -117,7 +119,7 @@ pub fn animate(voice: &[Mouth], cues: &[Cue], a: &Args) -> Vec<State> {
         let ay = yaw.to((p.yaw * (1. - 0.5 * reach.abs()) + reach * 0.34) * busy, 6.2, 0.86, dt); let ar = roll.to(p.roll * busy, 5.2, 0.84, dt); let ap = pitch.to(p.pitch * busy, 5.6, 0.9, dt);
         let (ky, kp, kr) = (cy.to(c.yaw, 8.5, 0.80, dt), cp.to(c.pitch, 11., 0.85, dt), cr.to(c.roll, 8., 0.78, dt));
         s.yaw = ay + ky + drift(sd + 1, t * 0.9) * 0.17; s.roll = ar + kr + drift(sd + 2, t * 0.7) * 1.3; s.pitch = ap + kp + nod * 1.35 + drift(sd + 3, t * 0.8) * 0.16;
-        s.lean = lean.to(p.lean * busy + reach * 5. + c.yaw * 9. + c.roll * 0.9, 3.0, 0.9, dt) + drift(sd + 4, t * 0.45) * 4.;
+        s.lean = lean.to(p.lean * busy + reach * 5. + c.yaw * 9. + c.roll * 0.9, 3.0, 0.9, dt) + drift(sd + 4, t * 0.45) * 4. + sway_by;
         s.twist = twist.to(p.twist * busy + c.yaw * 0.6 + c.roll * 0.10, 3.2, 0.9, dt); s.hip = hip.to(drift(sd + 5, t * 0.16) * 11., 1.6, 1., dt);
         // 目は相手(画面)を見続けるので、頭が向いた分だけ逆に動く。指示で向いたときは顔と同じ向き
         let e = eyes[ei]; s.gx = (gx.to(e.1 + c.gx, 38., 0.95, dt) - ay * 0.34).clamp(-1., 1.); s.gy = (gy.to(e.2 + c.gy, 38., 0.95, dt) - (ap + nod) * 0.22).clamp(-1., 1.);

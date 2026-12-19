@@ -56,7 +56,7 @@ fn up_arm(x: f32, y: f32, side: f32, u: f32, wave: f32) -> (f32, f32) {
     let e = who().show_elbow; let (dx, dy, len) = way(e, who().show_wrist); let x = 768. + (x - 768.) * side; let t = ((x - e.0) * dx + (y - e.1) * dy) / len;
     let w = smooth(-0.35, 0.50, t) * smooth(e.0 - 6., e.0 + 94., x); let d = (1. - u) / 0.55; let (a, b) = bend(x, y, e, (70. * d - wave * u.min(1.)) * w, 1. - 0.25 * d.max(0.) * w); (768. + (a - 768.) * side, b)
 }
-/// 手を振る腕(絵は画面の左側)。swing は[前腕, 手首]の角度で、内側(顔のほう)が負
+/// 手を振る腕(絵は画面の左側)。swing は[前腕, 手首]の角度で、前腕は正、手首は負のとき内側(顔のほう)へ傾く
 fn bye_arm(x: f32, y: f32, u: f32, swing: [f32; 2]) -> (f32, f32) {
     let flip = |p: (f32, f32)| (1536. - p.0, p.1); let (e, w) = (flip(who().wave_elbow), flip(who().wave_wrist)); let (dx, dy, len) = way(e, w); let x = 1536. - x; let t = ((x - e.0) * dx + (y - e.1) * dy) / len; let d = (1. - u) / 0.55;
     let near = 60. * (1. - smooth(w.1 - 117., w.1 - 62., y)); // 顔の高さでは、親指まで前腕と一緒に動かす
