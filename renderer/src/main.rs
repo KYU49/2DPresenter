@@ -2,7 +2,7 @@
 mod character; mod cues; mod motion; mod raster; mod sound; mod voice;
 use character::{way, who};
 use cues::{Arm, Frame, Pose};
-use raster::{over, render, Draw, Tex};
+use raster::{compose, over, pack, render, Draw, Px, Tex};
 use std::io::{Read, Write};
 use std::process::{exit, Command, Stdio};
 use motion::{smooth, Rng, State};
@@ -79,7 +79,7 @@ fn lens(s: &State, a: &Args) -> Cam {
 /// 動かない部分(机、または足元)
 fn still<'a>(s: &State, c: &'a Cam, body: &'a Body) -> Vec<Draw<'a>> {
     let an = anchor(s.pose); let part = |t: &'a Tex, top: f32, end: f32| { let b = t.bbox; let v = t.view(c.s);
-        Draw::new([b[0], b[1].max(top), b[2], b[3].min(end)], 1, 1, |x, y| (x * c.s + c.ox, y * c.s + c.oy), 1., move |x, y| v.at(x, y)) };
+        Draw::image(v, [b[0], b[1].max(top), b[2], b[3].min(end)], 1, 1, |x, y| (x * c.s + c.ox, y * c.s + c.oy), 1., |_, c| c) };
     // 机の奥に入る体も描く。細い机では、服の端が机の横に見えるため
     if s.pose == Pose::Desk { vec![part(&body.torso, an, an + 130.), part(&body.desk, f32::MIN, f32::MAX)] } else { vec![part(&body.torso, an, f32::MAX)] }
 }
@@ -89,15 +89,18 @@ fn moving<'a>(s: &State, c: &'a Cam, p: &'a Parts, body: &'a Body) -> Vec<Draw<'
     let (dn, dm, ds) = (w.neck.1 - 432., w.mouth - 366.6, w.shoulder - 470.); let waist = w.waist;
     let scr = move |x: f32, y: f32| (x * c.s + c.ox, y * c.s + c.oy);
     let (desk, tw) = (s.pose == Pose::Desk, (s.twist * 1.1).to_radians().sin());
-    let torso = move |x: f32, y: f32| {
-        // 上体は腰(机では手元)を支点に傾き、息で肩が上がって胸が少し広がる。立ち姿では足元を残して重心も移る
-        let k = 1. - smooth(470. + ds, if desk { an } else { waist + 500. }, y); let hip = if desk { 0. } else { s.hip * (1. - smooth(waist, an, y)) };
+    // plant は、机に置いた手をその場に残す度合い。1 では、ひじまでは体に付いていき、手元は動かない
+    let body_at = move |x: f32, y: f32, plant: f32| {
+        // 上体は腰を支点に傾き、息で肩が上がって胸が少し広がる。足元を残して重心も移る。机では机の縁で上下には動かず、縁に沿って左右に動く
+        let k = 1. - smooth(470. + ds, if desk { an } else { waist + 500. }, y); let hip = if desk { s.hip } else { s.hip * (1. - smooth(waist, an, y)) };
+        let side = (s.lean * if desk { 1. - smooth(470. + ds, an + 650., y) } else { k } + hip) * (1. - plant * smooth(w.rest_elbow.1 - 50., an, y));
         let chest = (-((y - 600. - ds) / 150.).powi(2)).exp() * 0.006 * s.breath;
         // 体をひねると、胸の前側ほど大きくずれる
         let round = (1. - ((x - 768.) / 190.).powi(2)).max(0.) * (-((y - 640. - ds) / 230.).powi(2)).exp() * s.twist * 11.;
         let bow = s.pitch.clamp(-1., 2.) * k * k; let near = 1. + 0.014 * bow; // お辞儀では上体も少し前へ倒れ、近づいて見える
-        (768. + (x - 768.) * near + s.lean * k + hip + round + (x - 768.) * chest, y + 9. * bow - s.breath * 5.5 * k + (x - 768.) * tw * k)
+        (768. + (x - 768.) * near + side + round + (x - 768.) * chest, y + 9. * bow - s.breath * 5.5 * k + (x - 768.) * tw * k)
     };
+    let torso = move |x: f32, y: f32| body_at(x, y, 0.);
     let (sn, cs) = (s.roll.to_radians().sin(), s.roll.to_radians().cos());
     // 頭の向き。turn は 0=正面、1=約20度。計算は顔が画面の右を向く形で行い、左向きでは左右を返す
     let (turn, flip) = (s.yaw.abs().min(1.25), if s.yaw < 0. { -1. } else { 1. }); let down = s.pitch.clamp(-1.6, 2.2) * 0.5; // 1 で深いお辞儀
@@ -149,19 +152,20 @@ fn moving<'a>(s: &State, c: &'a Cam, p: &'a Parts, body: &'a Body) -> Vec<Draw<'
     let flow = move |x: f32, y: f32, k: f32| smooth(380. + dn, 640. + dn, y) * k * ((s.t * 1.5 + x * 0.030 - y * 0.010).sin() + 0.5 * (s.t * 2.3 - x * 0.017).sin());
     let mut d = Vec::with_capacity(14);
     let sway = move |y: f32, a: [f32; 2], top: f32| { let (p, q) = (smooth(top, 470. + dn, y), smooth(380. + dn, 640. + dn, y)); a[0] * p * 0.45 + a[1] * q * 0.75 };
-    macro_rules! add { ($t:expr, $nx:expr, $ny:expr, $o:expr, $m:expr) => {{ let t: &Tex = $t; let v = t.view(c.s); d.push(Draw::new(t.bbox, $nx, $ny, $m, $o, move |x, y| v.at(x, y))); }} }
+    macro_rules! add { ($t:expr, $nx:expr, $ny:expr, $o:expr, $m:expr) => {{ let t: &Tex = $t; let v = t.view(c.s); d.push(Draw::image(v, t.bbox, $nx, $ny, $m, $o, |_, c| c)); }} }
     add!(&p.back, 14, 20, 1., |x, y| { let (a, b) = strand(x, y, Hair::Back); scr(a + sway(y, s.back, 240.) + flow(x, y, 2.4), b) });
     add!(&p.inner, 8, 8, 1., |x, y| { let (a, b) = strand(x, y, Hair::Inner); scr(a + sway(y, s.back, 240.) * 0.5, b) });
-    { let b = body.torso.bbox; let v = body.torso.view(c.s); d.push(Draw::new([b[0], b[1], b[2], an], 64, if desk { 60 } else { 110 }, |x, y| { let (x, y) = collar(x, y);
+    { let b = body.torso.bbox; let v = body.torso.view(c.s); d.push(Draw::image(v, [b[0], b[1], b[2], an], 64, if desk { 60 } else { 110 }, |x, y| { let (x, y) = collar(x, y);
         // 肩より外にある背中の飾り(羽など)は奥にあるので、ひねりと反対へずれる
-        let far = smooth(170., 270., (x - 768.).abs()) * (1. - smooth(590. + ds, 680. + ds, y)); let (x, y) = torso(x, y); scr(x - far * s.twist * 14., y - far * s.pitch * 4.) }, 1., move |x, y| v.at(x, y))); }
+        let far = smooth(170., 270., (x - 768.).abs()) * (1. - smooth(590. + ds, 680. + ds, y)); let (x, y) = torso(x, y); scr(x - far * s.twist * 14., y - far * s.pitch * 4.) }, 1., |_, c| c)); }
     let mut front = vec![]; // 振る手は髪より手前に描く
     for k in [1, 0] { let (side, u, wave) = (k as f32 * 2. - 1., s.arm[k], s.wave[k]);
         // 下ろした絵と上げた絵は、動きの一番速いところで入れ替える(重ねると腕が二重に写る)
         let (low, high) = if u < 0.5 { (1., 0.) } else { (0., 1.) };
         // 姿勢の切り替え: 前の腕を振り下ろし、途中で次の腕に替えて、次の形へ収める
         let e = smooth(0., 1., s.swap); let (q, hang) = if e < 0.5 { (s.prev, e * 2.) } else { (s.pose, (1. - e) * 2.) };
-        if low > 0. { add!(&body.rest[q as usize][k], 10, 16, 1., |x, y| { let (x, y) = rest_arm(x, y, side, u, hang, q); let (x, y) = torso(x, y); scr(x, y) }); }
+        let plant = if desk { 1. - smooth(0., 0.5, u) } else { 0. };
+        if low > 0. { add!(&body.rest[q as usize][k], 10, 16, 1., |x, y| { let (x, y) = rest_arm(x, y, side, u, hang, q); let (x, y) = body_at(x, y, plant); scr(x, y) }); }
         if high > 0. && s.kind[k] == Arm::Wave { let (flip, swing) = (k == 1, s.bye[k]); let m = move |x: f32| if flip { 2. * w.mirror - x } else { x };
             add!(&body.bye, 26, 30, 1., |x, y| { let (x, y) = bye_arm(x, y, u, swing); let (x, y) = torso(m(x), y); scr(x, y) }); front.extend(d.pop()); }
         else if high > 0. { add!(&body.up[k], 24, 18, high, |x, y| { let (x, y) = up_arm(x, y, side, u, wave); let (x, y) = torso(x, y); scr(x, y) }); }
@@ -176,7 +180,7 @@ fn moving<'a>(s: &State, c: &'a Cam, p: &'a Parts, body: &'a Body) -> Vec<Draw<'
     // 目: 左右別々に開き具合を持つ。閉じるときは上下につぶし、ほぼ閉じたら閉じ目の絵に替える
     let open = s.eye * (1. + f.lid * s.eye) * (1. - smooth(0.15, 0.85, s.smile)); let e = [open * (1. - f.wink.clamp(0., 1.)), open];
     let shut = e.map(|e| 1. - smooth(0.20, 0.34, e)); let of = |v: [f32; 2]| move |x: f32| if x < CX { v[0] } else { v[1] };
-    macro_rules! eyes { ($t:expr, $ny:expr, $o:expr, $m:expr) => {{ let t: &Tex = $t; let v = t.view(c.s); let o = of($o); d.push(Draw::new(t.bbox, 14, $ny, $m, 1., move |x, y| { let k = o(x); if k <= 0. { [0.; 4] } else { v.at(x, y).map(|c| c * k) } })); }} }
+    macro_rules! eyes { ($t:expr, $ny:expr, $o:expr, $m:expr) => {{ let t: &Tex = $t; let v = t.view(c.s); let o = of($o); if $o[0] + $o[1] > 0. { d.push(Draw::image(v, t.bbox, 14, $ny, $m, 1., move |x, c| { let k = o(x); if k <= 0. { [0.; 4] } else { c.map(|c| c * k) } })); } }} }
     let white = shut.map(|k| 1. - k);
     if white[0] + white[1] > 0. {
         let (ex, o) = (of(e), of(white)); let sq = move |x: f32, y: f32| EYES_Y + (y - EYES_Y) * ex(x).max(0.2); let (gx, gy, big) = (s.gx * 4.6, s.gy * 2.4, 1. / (1. + f.iris));
@@ -200,8 +204,8 @@ fn moving<'a>(s: &State, c: &'a Cam, p: &'a Parts, body: &'a Body) -> Vec<Draw<'
     }
     add!(&p.side, 30, 30, 1., |x, y| { let (a, b) = strand(x, y, Hair::Side); scr(a + sway(y, s.front, 250.) + flow(x, y, 2.4), b) });
     let cut = w.ring.map_or(f32::MIN, |q| q[3]); let v = p.hair.view(c.s); let bb = p.hair.bbox;
-    d.push(Draw::new([bb[0], bb[1].max(cut), bb[2], bb[3]], 30, 34, |x, y| { let (a, b) = strand(x, y, Hair::Front); scr(a + sway(y, s.front, 250.) + flow(x, y, 2.8), b) }, 1., move |x, y| v.at(x, y)));
-    if let Some(q) = w.ring { let v = p.hair.view(c.s); d.push(Draw::new(q, 24, 10, |x, y| { let (a, b) = ring(x, y); scr(a, b) }, 1., move |x, y| v.at(x, y))); }
+    d.push(Draw::image(v, [bb[0], bb[1].max(cut), bb[2], bb[3]], 30, 34, |x, y| { let (a, b) = strand(x, y, Hair::Front); scr(a + sway(y, s.front, 250.) + flow(x, y, 2.8), b) }, 1., |_, c| c));
+    if let Some(q) = w.ring { let v = p.hair.view(c.s); d.push(Draw::image(v, q, 24, 10, |x, y| { let (a, b) = ring(x, y); scr(a, b) }, 1., |_, c| c)); }
     let up = (s.brow + f.brow) * 5.; add!(&p.brow, 14, 2, 1., |x, y| { let inner = 1. - (x - CX).abs() / 52.; let (a, b) = skin(x, y - up - f.slant * 6. * inner, 15.); scr(a, b) });
     d.append(&mut front); d
 }
@@ -234,29 +238,29 @@ fn capture(c: &mut Command, what: &str) -> Vec<u8> {
     if !o.status.success() || o.stdout.is_empty() { die(format!("{what}を読めません\n{}", String::from_utf8_lossy(&o.stderr))) } o.stdout
 }
 /// 背景1枚。v は画像ファイルか #RRGGBB。空なら淡い無地
-fn background(v: &str, w: usize, h: usize) -> Vec<[f32; 3]> {
+fn background(v: &str, w: usize, h: usize) -> Vec<Px> {
     if let Some(x) = v.strip_prefix('#') {
         let v = u32::from_str_radix(x, 16).ok().filter(|_| x.len() == 6).unwrap_or_else(|| die("背景の色は #RRGGBB で書いてください"));
-        return vec![[(v >> 16) as f32, (v >> 8 & 255) as f32, (v & 255) as f32]; w * h];
+        return vec![[(v >> 16) as f32, (v >> 8 & 255) as f32, (v & 255) as f32, 0.]; w * h];
     }
     if !v.is_empty() {
         let f = format!("scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}");
         let b = capture(ffmpeg().args(["-i", v, "-frames:v", "1", "-vf", &f, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]), &format!("背景画像 {v} "));
         if b.len() != w * h * 3 { die("背景画像の大きさを合わせられません") }
-        return b.chunks_exact(3).map(|c| [c[0] as f32, c[1] as f32, c[2] as f32]).collect();
+        return b.chunks_exact(3).map(|c| [c[0] as f32, c[1] as f32, c[2] as f32, 0.]).collect();
     }
     let mut r = Rng(7); (0..w * h).map(|i| { let (x, y) = ((i % w) as f32 / w as f32 - 0.5, (i / w) as f32 / h as f32 - 0.4);
         let k = (1. - (x * x * 1.6 + y * y * 1.2)).clamp(0., 1.); let n = r.f() - 0.5; // わずかな粒で縞を防ぐ
-        [mix(176., 238., k) + n, mix(164., 230., k) + n, mix(176., 234., k) + n] }).collect()
+        [mix(176., 238., k) + n, mix(164., 230., k) + n, mix(176., 234., k) + n, 0.] }).collect()
 }
 
 /// 背景の切り替え。画像は最初に全部読み、使うときに広げる
-struct Backdrop { w: usize, h: usize, list: Vec<(f32, f32, String)>, load: std::collections::HashMap<String, Vec<[u8; 3]>>, have: [(usize, Vec<[f32; 3]>); 2], key: Option<(usize, usize, u32)>, view: Vec<[f32; 3]> }
+struct Backdrop { w: usize, h: usize, list: Vec<(f32, f32, String)>, load: std::collections::HashMap<String, Vec<[u8; 3]>>, have: [(usize, Vec<Px>); 2], key: Option<(usize, usize, u32)>, view: Vec<Px> }
 impl Backdrop {
     fn new(a: &Args, cues: &[cues::Cue]) -> Backdrop {
         let mut list = vec![(0., 0., a.bg.clone())]; list.extend(cues.iter().filter_map(|c| c.bg().map(|(f, d)| (c.t, d, f.to_string()))));
         let mut load = std::collections::HashMap::new();
-        for (_, _, f) in &list { if !f.is_empty() && !load.contains_key(f) { load.insert(f.clone(), background(f, a.w, a.h).iter().map(|p| p.map(|v| v as u8)).collect()); } }
+        for (_, _, f) in &list { if !f.is_empty() && !load.contains_key(f) { load.insert(f.clone(), background(f, a.w, a.h).iter().map(|p| [0, 1, 2].map(|i| p[i] as u8)).collect()); } }
         Backdrop { w: a.w, h: a.h, list, load, have: [(usize::MAX, vec![]), (usize::MAX, vec![])], key: None, view: vec![] }
     }
     /// 時刻 t の背景を view に用意する。前と変わったら true
@@ -265,7 +269,7 @@ impl Backdrop {
         let from = if k < 1. { to.saturating_sub(1) } else { to }; let key = Some((from, to, k.to_bits())); if key == self.key { return false; } self.key = key;
         for i in [from, to] { if self.have.iter().all(|h| h.0 != i) {
             let old = if self.have[0].0 == from || self.have[0].0 == to { 1 } else { 0 }; let f = &self.list[i].2;
-            self.have[old] = (i, self.load.get(f).map_or_else(|| background("", self.w, self.h), |v| v.iter().map(|p| p.map(|c| c as f32)).collect())); } }
+            self.have[old] = (i, self.load.get(f).map_or_else(|| background("", self.w, self.h), |v| v.iter().map(|p| [p[0] as f32, p[1] as f32, p[2] as f32, 0.]).collect())); } }
         let get = |i: usize| &self.have.iter().find(|h| h.0 == i).unwrap().1; let (x, y) = (get(from), get(to));
         self.view = if from == to { y.clone() } else { x.iter().zip(y).map(|(a, b)| std::array::from_fn(|c| mix(a[c], b[c], k))).collect() }; true
     }
@@ -290,14 +294,15 @@ fn main() {
     let mut err = enc.stderr.take().unwrap(); let log = std::thread::spawn(move || { let mut s = String::new(); let _ = err.read_to_string(&mut s); s });
     // 書き出しは別スレッドにして、描画と同時に進める
     let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(3);
-    let wr = std::thread::spawn(move || rx.iter().all(|f| pipe.write_all(&f).is_ok()));
-    let mut base = vec![[0.; 3]; a.w * a.h]; let (mut img, mut key) = (base.clone(), None);
+    let (back, used) = std::sync::mpsc::channel(); // 書き終えた入れ物は、次のコマに使い回す
+    let wr = std::thread::spawn(move || rx.iter().all(|f| { let ok = pipe.write_all(&f).is_ok(); back.send(f).ok(); ok }));
+    let (mut base, mut flat, mut key) = (vec![[0.; 4]; a.w * a.h], vec![0; a.w * a.h * 3], None);
     for s in &states {
         let c = lens(s, &a);
         let k = (s.pose, s.cam.map(f32::to_bits), s.at.map(f32::to_bits)); let new = sets.update(s.t);
-        if new || key != Some(k) { render(&sets.view, a.w, &still(s, &c, &body), &mut base); key = Some(k); } // 動かない部分は描き直さない
-        render(&base, a.w, &moving(s, &c, &p, &body), &mut img);
-        if tx.send(img.iter().flat_map(|p| p.map(|v| (v + 0.5) as u8)).collect()).is_err() { break; }
+        if new || key != Some(k) { render(&sets.view, a.w, &still(s, &c, &body), &mut base); pack(&base, &mut flat); key = Some(k); } // 動かない部分は描き直さない
+        let mut out = used.try_recv().unwrap_or_else(|_| vec![0; flat.len()]); compose(&base, &flat, a.w, &moving(s, &c, &p, &body), &mut out);
+        if tx.send(out).is_err() { break; }
     }
     drop(tx); wr.join().ok();
     let st = enc.wait().unwrap(); let log = log.join().unwrap();

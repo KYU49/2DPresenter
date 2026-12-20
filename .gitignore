@@ -7,3 +7,4 @@ gen_output/
 sample/*.wav
 sample/*.mp4
 check/
+secrets/
