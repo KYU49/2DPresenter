@@ -32,7 +32,7 @@ if a.eyes:
     f = (b-432)/(2480-432); y = lambda v: round(432+(v-432)*f); c = dict(CFG, name=a.name or "名前", canvas=[W, h], top=top, desk=y(1082), waist=y(1000), foot=y(2280))
     c.update(eyes=[list(p) for p in EYE_AT], mouth=366.6, chin=416, neck=[760, 432], shoulder=470, mirror=761, upper_box=[353, min(12, int(t)-8), 830, 830], back_hair_box=[0, top, W, h], hair_end=640,
              rest_elbow=[1028, y(820)], show_elbow=[991, y(820)], show_wrist=[1139, y(625)], wave_elbow=[543, y(793)], wave_wrist=[479, y(547)], arm_box=[0, 300, W, min(h+top, y(1480))-300],
-             camera={"wide": [min(10, int(t)-40), y(2110)], "bust": [min(25, int(t)-40), y(1275)], "full": [min(-20, int(t)-40), int(b)+100]}, back_hair_cut=None, not_arm=[])
+             camera={"wide": [min(10, int(t)-40), y(2110)], "bust": [min(25, int(t)-40), y(1275)], "full": [min(-20, int(t)-40), int(b)+100]}, back_hair_cut=None, not_arm=[], plain_desk=None)
     c["head"] = dict(CFG["head"], mouth_closed=[440, 648, 560, 700], mouth_a=[430, 640, 568, 735], mouth_o=[445, 640, 552, 735], ear_cut=None, mirror_lower_lash=False, match_skin=True, face_line=1)
     c["colors"] = dict(skin_min=CFG["colors"]["skin_min"], inner_hair=None, brow=CFG["colors"]["brow"]); c["words"] = dict.fromkeys(CFG["words"], None); save_cfg(c); U = tuple(c["upper_box"]); TOP = top; print("assets/character.json を作り直しました。次は words を書き換えて make_prompts.py")
 else: U = UPPER
