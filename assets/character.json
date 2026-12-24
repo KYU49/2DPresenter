@@ -97,11 +97,6 @@
       "cut": 0.05
     }
   ],
-  "plain_desk": {
-    "file": "10_pose_desk.png",
-    "column": [1108, 1126],
-    "bottom": 1184
-  },
   "words": {
     "clothes": "neck, blouse with collar and buttons, embroidered bodice, sash with chains, skirt, legs, boots",
     "sleeves": "bell sleeves with dark red cuffs",

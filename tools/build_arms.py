@@ -51,12 +51,8 @@ else:
     line=R["deskL"][:,1290]                  # 上端の縁は、腕のかからない列を横にのばす
     for x in range(240,1300): desk[DK-32:top+8,x]=line[DK-32:top+8]
     desk[:DK-32]=0
-def plain(file,column,bottom):   # ロゴや手のない机を、別の絵の右半分から作る。手のかかる高さは、手のない列 column を横にのばす
-    a=up(load(GEN/file)); x0,x1=column; d=a*(Y>=DK-6)[...,None]; k=(lin(x0+4,x0-6,np.float64(X))*lin(bottom,bottom-10,np.float64(Y))*(Y>=DK-6))[...,None]
-    d=d*(1-k)+np.repeat(a[:,x0:x1].mean(1,keepdims=True),W,1)*k; r=d[:,768:].copy(); d[:,:768]=r[:,::-1]; return d
-# 腕は元の机(desk)との差で切り分けるので、書き出す机(shown)だけを差し替える
-shown=plain(**CFG['plain_desk']) if CFG.get('plain_desk') and not LAYERS else desk
-save(shown,OUT/"desk.png")
+# 腕を色で切り分けるときも、机だけの絵(21)があれば、部品にはそれを使う。腕を切り分ける計算には、手ぶりの絵と同じ机(desk)を使う
+shown=up(load(FILES["desk"])) if FILES["desk"] and not LAYERS else desk; save(shown,OUT/"desk.png")
 def longneck(b):
     # 首は頭と一緒に曲がるので、あごの裏で切れないよう上へ伸ばす。縁の白い線は内側の肌の色に置き換え、色は元の絵の首に合わせる
     nx,ny=CFG['neck']; nx=int(nx); sk=CFG['colors']['skin_min']; c=b[...,:3]/np.maximum(b[...,3:],1e-3); y0=int(CFG['chin']-70-TOP)
