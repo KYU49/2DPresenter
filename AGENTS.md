@@ -107,7 +107,8 @@ ffmpeg -i check/a.mp4 -vf "fps=4,scale=400:-1,tile=6x4" -frames:v 1 check/a.png
 ## プログラムの仕組み
 | ファイル | 役割 |
 |---|---|
-| `renderer/src/voice.rs` | 音声を 16kHz に直し、音量から口の開き、声の響き(LPC で求めた F1・F2)から母音を決める |
+| `renderer/src/sound.rs` | 音声を読み込んで 16kHz に直し、口を動かす音声だけを `voice.rs` に渡す。動画に入れる音声の重ね方と切り替えも決める |
+| `renderer/src/voice.rs` | 音量から口の開き、声の響き(LPC で求めた F1・F2)から母音を決める |
 | `renderer/src/motion.rs` | 話の区切りと強調を見つけ、姿勢・うなずき・息・視線・口・髪・腕の動きを決める |
 | `renderer/src/cues.rs` | `cues.json` を読み、その時刻の指示を返す。動きや表情を増やすときはここから |
 | `renderer/src/character.rs` | `assets/character.json` を読む |
